@@ -1,10 +1,10 @@
-import React, { useRef, useState } from 'react';
+import React, { useRef, useState, useCallback } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   Animated,
-  PanResponder,
+  Pressable,
   Dimensions,
   ViewStyle,
 } from 'react-native';
@@ -16,190 +16,212 @@ interface HoldToTalkButtonProps {
 }
 
 const SCREEN_HEIGHT = Dimensions.get('window').height;
-const SWIPE_THRESHOLD = -80; // Swipe up 80px to lock
+const SWIPE_THRESHOLD = -60; // Swipe up 60px to lock
+const VELOCITY_THRESHOLD = 0.5; // Minimum velocity to be considered a swipe
+
+type GestureState = 'idle' | 'pressing' | 'swiping' | 'locked';
 
 export const HoldToTalkButton: React.FC<HoldToTalkButtonProps> = ({
   onStartRecording,
   onStopRecording,
   isRecording,
 }) => {
+  const [gestureState, setGestureState] = useState<GestureState>('idle');
   const [isLocked, setIsLocked] = useState(false);
-  const pan = useRef(new Animated.ValueXY()).current;
+  
+  // Animation values
   const scaleAnim = useRef(new Animated.Value(1)).current;
+  const translateYAnim = useRef(new Animated.Value(0)).current;
   const lockOpacity = useRef(new Animated.Value(0)).current;
-  const pulseAnim = useRef(new Animated.Value(1)).current;
+  
+  // Gesture tracking
+  const pressStartTime = useRef<number>(0);
+  const pressStartY = useRef<number>(0);
+  const currentY = useRef<number>(0);
+  
+  // Reset all animations to initial state
+  const resetAnimations = useCallback(() => {
+    Animated.parallel([
+      Animated.spring(scaleAnim, {
+        toValue: 1,
+        useNativeDriver: false,
+        tension: 100,
+        friction: 8,
+      }),
+      Animated.spring(translateYAnim, {
+        toValue: 0,
+        useNativeDriver: false,
+        tension: 100,
+        friction: 8,
+      }),
+      Animated.timing(lockOpacity, {
+        toValue: 0,
+        duration: 200,
+        useNativeDriver: false,
+      }),
+    ]).start();
+  }, [scaleAnim, translateYAnim, lockOpacity]);
 
-  // Pulsing animation when recording
-  React.useEffect(() => {
-    if (isRecording) {
-      const pulse = Animated.loop(
-        Animated.sequence([
-          Animated.timing(pulseAnim, {
-            toValue: 1.15,
-            duration: 800,
-            useNativeDriver: false,
-          }),
-          Animated.timing(pulseAnim, {
-            toValue: 1,
-            duration: 800,
-            useNativeDriver: false,
-          }),
-        ])
-      );
-      pulse.start();
-      return () => pulse.stop();
-    } else {
-      pulseAnim.setValue(1);
-    }
-  }, [isRecording, pulseAnim]);
+  const handlePressIn = useCallback((event: any) => {
+    if (isLocked) return;
+    
+    const { pageY } = event.nativeEvent;
+    pressStartTime.current = Date.now();
+    pressStartY.current = pageY;
+    currentY.current = pageY;
+    
+    setGestureState('pressing');
+    
+    // Start recording immediately
+    onStartRecording();
+    
+    // Button press feedback
+    Animated.parallel([
+      Animated.spring(scaleAnim, {
+        toValue: 1.1,
+        useNativeDriver: false,
+        tension: 100,
+        friction: 8,
+      }),
+      Animated.timing(lockOpacity, {
+        toValue: 0.7,
+        duration: 300,
+        useNativeDriver: false,
+      }),
+    ]).start();
+  }, [isLocked, onStartRecording, scaleAnim, lockOpacity]);
 
-  const panResponder = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => !isLocked,
-      onMoveShouldSetPanResponder: () => !isLocked,
+  const handlePressOut = useCallback((event: any) => {
+    if (isLocked) return;
+    
+    const { pageY } = event.nativeEvent;
+    const deltaY = pageY - pressStartY.current;
+    const pressDuration = Date.now() - pressStartTime.current;
+    const velocity = Math.abs(deltaY) / pressDuration; // pixels per ms
+    
+    // Determine if this was a swipe up to lock
+    const isSwipeToLock = deltaY < SWIPE_THRESHOLD && velocity > VELOCITY_THRESHOLD;
+    
+    if (isSwipeToLock) {
+      // Lock the recording
+      setGestureState('locked');
+      setIsLocked(true);
       
-      onPanResponderGrant: () => {
-        // User started holding
+      // Animate to locked state
+      Animated.parallel([
         Animated.spring(scaleAnim, {
-          toValue: 1.2,
-          useNativeDriver: false,
-        }).start();
-        
-        Animated.timing(lockOpacity, {
           toValue: 1,
+          useNativeDriver: false,
+          tension: 100,
+          friction: 8,
+        }),
+        Animated.spring(translateYAnim, {
+          toValue: 0,
+          useNativeDriver: false,
+          tension: 100,
+          friction: 8,
+        }),
+        Animated.timing(lockOpacity, {
+          toValue: 0,
           duration: 200,
           useNativeDriver: false,
-        }).start();
-        
-        onStartRecording();
-      },
-      
-      onPanResponderMove: (_, gestureState) => {
-        // Only track upward movement
-        if (gestureState.dy < 0) {
-          pan.setValue({ x: 0, y: gestureState.dy });
-          
-          // Show lock icon more as user swipes up
-          const lockAlpha = Math.min(1, Math.abs(gestureState.dy) / 80);
-          lockOpacity.setValue(lockAlpha);
-        }
-      },
-      
-      onPanResponderRelease: (_, gestureState) => {
-        // Check if swiped up enough to lock
-        if (gestureState.dy < SWIPE_THRESHOLD) {
-          // Lock mode activated
-          setIsLocked(true);
-          
-          Animated.parallel([
-            Animated.spring(pan, {
-              toValue: { x: 0, y: 0 },
-              useNativeDriver: false,
-            }),
-            Animated.spring(scaleAnim, {
-              toValue: 1,
-              useNativeDriver: false,
-            }),
-            Animated.timing(lockOpacity, {
-              toValue: 0,
-              duration: 200,
-              useNativeDriver: false,
-            }),
-          ]).start();
-        } else {
-          // Released without locking - stop recording
-          Animated.parallel([
-            Animated.spring(pan, {
-              toValue: { x: 0, y: 0 },
-              useNativeDriver: false,
-            }),
-            Animated.spring(scaleAnim, {
-              toValue: 1,
-              useNativeDriver: false,
-            }),
-            Animated.timing(lockOpacity, {
-              toValue: 0,
-              duration: 200,
-              useNativeDriver: false,
-            }),
-          ]).start(() => {
-            onStopRecording();
-          });
-        }
-      },
-    })
-  ).current;
-
-  const handleLockedPress = () => {
-    if (isLocked) {
-      setIsLocked(false);
-      onStopRecording();
-    }
-  };
-
-  const buttonStyle: Animated.AnimatedProps<ViewStyle> = {
-    transform: [
-      { translateY: pan.y },
-      { scale: isRecording ? pulseAnim : scaleAnim },
-    ],
-  };
-
-  const lockIndicatorStyle: Animated.AnimatedProps<ViewStyle> = {
-    opacity: lockOpacity,
-    transform: [
-      {
-        translateY: lockOpacity.interpolate({
-          inputRange: [0, 1],
-          outputRange: [20, -100],
         }),
-      },
-    ],
-  };
+      ]).start();
+    } else {
+      // Regular release - stop recording
+      setGestureState('idle');
+      onStopRecording();
+      resetAnimations();
+    }
+  }, [isLocked, onStopRecording, resetAnimations, scaleAnim, translateYAnim, lockOpacity]);
+
+  const handleMove = useCallback((event: any) => {
+    if (isLocked || gestureState !== 'pressing') return;
+    
+    const { pageY } = event.nativeEvent;
+    currentY.current = pageY;
+    const deltaY = pageY - pressStartY.current;
+    
+    // Only track upward movement
+    if (deltaY < 0) {
+      setGestureState('swiping');
+      
+      // Update button position and lock indicator
+      const clampedDelta = Math.max(deltaY, -100); // Limit upward movement
+      translateYAnim.setValue(clampedDelta);
+      
+      // Show lock indicator based on swipe progress
+      const progress = Math.min(1, Math.abs(deltaY) / 80);
+      lockOpacity.setValue(0.3 + (progress * 0.7));
+    }
+  }, [isLocked, gestureState, translateYAnim, lockOpacity]);
+
+  const handleLockedPress = useCallback(() => {
+    if (!isLocked) return;
+    
+    setGestureState('idle');
+    setIsLocked(false);
+    onStopRecording();
+    resetAnimations();
+  }, [isLocked, onStopRecording, resetAnimations]);
+
+  // Render microphone icon
+  const renderMicIcon = () => (
+    <View style={styles.micIcon}>
+      <View style={[styles.micBody, isRecording && styles.micBodyActive]} />
+      <View style={[styles.micBase, isRecording && styles.micBaseActive]} />
+    </View>
+  );
+
+  // Render stop icon
+  const renderStopIcon = () => (
+    <View style={[styles.stopIcon, styles.stopIconActive]} />
+  );
 
   return (
     <View style={styles.container}>
-      {/* Lock indicator - shows when swiping up */}
-      <Animated.View style={[styles.lockIndicator, lockIndicatorStyle]}>
-        <View style={styles.lockIconContainer}>
-          <Text style={styles.lockIcon}>🔓</Text>
-          <Text style={styles.lockText}>Swipe up to lock</Text>
-        </View>
+      {/* Lock indicator */}
+      <Animated.View style={[styles.lockIndicator, { opacity: lockOpacity }]}>
+        <View style={styles.lockArrow} />
+        <Text style={styles.lockText}>Release to lock</Text>
       </Animated.View>
 
-      {/* Recording duration indicator */}
+      {/* Recording status */}
       {isRecording && (
-        <View style={styles.recordingIndicator}>
+        <View style={styles.recordingStatus}>
           <View style={styles.recordingDot} />
           <Text style={styles.recordingText}>
-            {isLocked ? 'Recording... (Tap to finish)' : 'Hold to record'}
+            {isLocked ? 'Recording locked' : 'Recording...'}
           </Text>
         </View>
       )}
 
       {/* Main button */}
       <Animated.View
-        style={[styles.buttonContainer, buttonStyle]}
-        {...(isLocked ? {} : panResponder.panHandlers)}
+        style={[
+          styles.buttonContainer,
+          {
+            transform: [
+              { translateY: translateYAnim },
+              { scale: scaleAnim },
+            ],
+          },
+        ]}
       >
-        <View
+        <Pressable
           style={[
             styles.button,
             isRecording && styles.buttonRecording,
             isLocked && styles.buttonLocked,
           ]}
-          onTouchEnd={isLocked ? handleLockedPress : undefined}
+          onPressIn={handlePressIn}
+          onPressOut={handlePressOut}
+          onTouchMove={handleMove}
+          onPress={isLocked ? handleLockedPress : undefined}
+          disabled={false}
         >
-          <Text style={styles.buttonIcon}>
-            {isLocked ? '⏹' : isRecording ? '🎤' : '🎤'}
-          </Text>
-          <Text style={styles.buttonText}>
-            {isLocked
-              ? 'Tap to finish'
-              : isRecording
-              ? 'Release to send'
-              : 'Hold to talk'}
-          </Text>
-        </View>
+          {isLocked ? renderStopIcon() : renderMicIcon()}
+        </Pressable>
       </Animated.View>
 
       {/* Instruction text */}
@@ -219,83 +241,110 @@ const styles = StyleSheet.create({
     paddingVertical: 40,
     position: 'relative',
   },
+  
+  // Lock indicator
   lockIndicator: {
     position: 'absolute',
     top: -80,
     alignItems: 'center',
   },
-  lockIconContainer: {
-    backgroundColor: 'rgba(202, 220, 252, 0.2)',
-    borderRadius: 30,
-    paddingHorizontal: 20,
-    paddingVertical: 10,
-    alignItems: 'center',
-  },
-  lockIcon: {
-    fontSize: 32,
-    marginBottom: 4,
+  lockArrow: {
+    width: 0,
+    height: 0,
+    borderLeftWidth: 8,
+    borderRightWidth: 8,
+    borderBottomWidth: 12,
+    borderLeftColor: 'transparent',
+    borderRightColor: 'transparent',
+    borderBottomColor: '#ffffff',
+    marginBottom: 8,
   },
   lockText: {
-    color: '#CADCFC',
+    color: '#ffffff',
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '500',
   },
-  recordingIndicator: {
+  
+  // Recording status
+  recordingStatus: {
     position: 'absolute',
-    top: -60,
+    top: -50,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
   },
   recordingDot: {
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-    backgroundColor: '#ff4444',
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#ffffff',
   },
   recordingText: {
-    color: '#fff',
+    color: '#ffffff',
     fontSize: 14,
-    fontWeight: '600',
+    fontWeight: '500',
   },
+  
+  // Button
   buttonContainer: {
     marginBottom: 20,
   },
   button: {
-    width: 120,
-    height: 120,
-    borderRadius: 60,
-    backgroundColor: '#CADCFC',
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    backgroundColor: '#ffffff',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#CADCFC',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 12,
-    elevation: 8,
   },
   buttonRecording: {
-    backgroundColor: '#ff6b6b',
-    shadowColor: '#ff6b6b',
+    backgroundColor: '#ffffff',
   },
   buttonLocked: {
-    backgroundColor: '#4CAF50',
-    shadowColor: '#4CAF50',
+    backgroundColor: '#666666',
   },
-  buttonIcon: {
-    fontSize: 40,
+  
+  // Icons
+  micIcon: {
+    alignItems: 'center',
+  },
+  micBody: {
+    width: 16,
+    height: 24,
+    borderRadius: 8,
+    borderWidth: 2,
+    borderColor: '#000000',
+    backgroundColor: 'transparent',
     marginBottom: 4,
   },
-  buttonText: {
-    color: '#000',
-    fontSize: 12,
-    fontWeight: '700',
-    marginTop: 4,
+  micBodyActive: {
+    backgroundColor: '#000000',
   },
+  micBase: {
+    width: 24,
+    height: 2,
+    backgroundColor: '#000000',
+    borderRadius: 1,
+  },
+  micBaseActive: {
+    backgroundColor: '#000000',
+  },
+  
+  stopIcon: {
+    width: 20,
+    height: 20,
+    borderRadius: 2,
+    backgroundColor: '#000000',
+  },
+  stopIconActive: {
+    backgroundColor: '#ffffff',
+  },
+  
+  // Instructions
   instructionText: {
-    color: '#666',
+    color: '#666666',
     fontSize: 14,
     textAlign: 'center',
+    fontWeight: '400',
   },
 });
-

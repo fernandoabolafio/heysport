@@ -1,6 +1,6 @@
 import { StatusBar } from 'expo-status-bar';
 import { StyleSheet, View, Alert, Platform } from 'react-native';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { BarVisualizer, AgentState } from './components/BarVisualizer';
 import { HoldToTalkButton } from './components/HoldToTalkButton';
 import { useAudioRecorder, useAudioRecorderState, RecordingPresets, AudioModule, setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
@@ -8,7 +8,9 @@ import { useAudioRecorder, useAudioRecorderState, RecordingPresets, AudioModule,
 // API Configuration - Update this for production
 // For physical devices, use your computer's local IP address
 // For simulators/emulators, use localhost or emulator-specific address
-const LOCAL_IP = '10.0.0.104'; // Your computer's IP on local network
+// const LOCAL_IP = '10.0.0.104'; // Your computer's IP on local network
+const LOCAL_IP = '10.0.0.172'; // Your computer's IP on local network
+// const LOCAL_IP = 'localhost'; // Using localhost for local development
 
 const API_URL = Platform.select({
   ios: __DEV__ ? `http://${LOCAL_IP}:3001` : 'http://localhost:3001',
@@ -22,6 +24,7 @@ export default function App() {
   const recorderState = useAudioRecorderState(audioRecorder);
   const audioPlayer = useAudioPlayer();
   const playerStatus = useAudioPlayerStatus(audioPlayer);
+  const prevPlayingRef = useRef<boolean>(false);
 
   // Request permissions and configure audio mode on mount
   useEffect(() => {
@@ -40,11 +43,14 @@ export default function App() {
 
   // Monitor audio player status and update agent state
   useEffect(() => {
-    // When player finishes playing, return to idle
-    if (playerStatus.playing === false && agentState === 'speaking') {
+    // Detect when audio finishes playing (transition from true → false)
+    if (prevPlayingRef.current === true && playerStatus.playing === false && agentState === 'speaking') {
       console.log('✅ Audio playback finished');
       setAgentState(undefined);
     }
+    
+    // Update the ref with current playing state
+    prevPlayingRef.current = playerStatus.playing;
   }, [playerStatus.playing, agentState]);
 
   // Start recording
@@ -99,11 +105,11 @@ export default function App() {
         console.log('✅ AI Response:', result.data.aiResponse);
         
         // Show the transcript and AI response to the user
-        Alert.alert(
-          'You said',
-          result.data.transcript,
-          [{ text: 'OK' }]
-        );
+        // Alert.alert(
+        //   'You said',
+        //   result.data.transcript,
+        //   [{ text: 'OK' }]
+        // );
         
         // Play the AI response audio
         if (result.data.audioBase64) {

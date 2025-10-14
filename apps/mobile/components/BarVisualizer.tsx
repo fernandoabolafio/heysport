@@ -232,28 +232,7 @@ const Bar = React.memo<{
 
   // Smooth breathing pulse for idle, gentle fades for other states
   useEffect(() => {
-    if (state === undefined) {
-      // Idle state: really smooth, slow breathing pulse
-      const breathe = () => {
-        Animated.sequence([
-          Animated.timing(animatedOpacity, {
-            toValue: 0.5,
-            duration: 2000, // 2 seconds to fade out
-            useNativeDriver: false,
-          }),
-          Animated.timing(animatedOpacity, {
-            toValue: 0.8,
-            duration: 2000, // 2 seconds to fade in
-            useNativeDriver: false,
-          }),
-        ]).start(() => breathe())
-      }
-      breathe()
-      return () => {
-        // Cleanup: stop the animation when state changes
-        animatedOpacity.stopAnimation()
-      }
-    } else if (state === "thinking" && isHighlighted) {
+    if (state === "thinking" && isHighlighted) {
       // Gentle fade in for the highlighted bar
       Animated.timing(animatedOpacity, {
         toValue: 1,
@@ -268,7 +247,7 @@ const Bar = React.memo<{
         useNativeDriver: false,
       }).start()
     } else {
-      // Normal state - full opacity
+      // Normal state - full opacity, no breathing animation for cleaner look
       Animated.timing(animatedOpacity, {
         toValue: 1,
         duration: 150,
@@ -278,7 +257,7 @@ const Bar = React.memo<{
   }, [state, isHighlighted, animatedOpacity])
 
   const backgroundColor =
-    state === "speaking" || (state === "thinking" && isHighlighted) || isHighlighted ? "#CADCFC" : "#333"
+    state === "speaking" || (state === "thinking" && isHighlighted) || isHighlighted ? "#FFFFFF" : "#1a1a1a"
 
   return (
     <Animated.View
@@ -315,8 +294,8 @@ const styles = StyleSheet.create({
     alignItems: "flex-end",
   },
   bar: {
-    maxWidth: 12,
-    minWidth: 8,
+    maxWidth: 16,
+    minWidth: 12,
     flex: 1,
     borderRadius: 999,
   },
