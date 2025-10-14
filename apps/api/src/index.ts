@@ -5,11 +5,8 @@ import fs from 'fs';
 import { readFile } from 'fs/promises';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { pathToFileURL } from 'url';
 import { experimental_transcribe as transcribe } from 'ai';
 import { openai } from '@ai-sdk/openai';
-import { S3Client, PutObjectCommand, ListBucketsCommand, HeadBucketCommand, GetObjectCommand } from '@aws-sdk/client-s3';
-import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import ffmpeg from 'fluent-ffmpeg';
 import ffmpegInstaller from '@ffmpeg-installer/ffmpeg';
 
@@ -46,25 +43,7 @@ const convertToMp3 = (inputPath: string, outputPath: string): Promise<void> => {
   });
 };
 
-// Initialize S3 client for Tigris
-const s3Client = new S3Client({
-    credentials: {
-        accessKeyId: process.env.AWS_ACCESS_KEY_ID || '',
-        secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY || '',
-    },
-    region: "auto",
-    endpoint: "https://t3.storage.dev",
-    forcePathStyle: false,
-});
 
-const BUCKET_NAME = process.env.TIGRIS_BUCKET_NAME || 'heysport-audio';
-
-// Log S3 configuration on startup
-console.log('📦 S3/Tigris Configuration:');
-console.log(`   Endpoint: https://t3.storage.dev`);
-console.log(`   Bucket: ${BUCKET_NAME}`);
-console.log(`   Access Key ID: ${process.env.AWS_ACCESS_KEY_ID ? '***' + process.env.AWS_ACCESS_KEY_ID.slice(-4) : 'NOT SET'}`);
-console.log(`   Secret Key: ${process.env.AWS_SECRET_ACCESS_KEY ? '***' + process.env.AWS_SECRET_ACCESS_KEY.slice(-4) : 'NOT SET'}`);
 
 // Enable CORS for all routes
 app.use('/*', cors());
@@ -77,57 +56,6 @@ app.get('/', (c) => {
   });
 });
 
-// S3 connection test endpoint
-app.get('/api/test/s3', async (c) => {
-  try {
-    console.log('🧪 Testing S3 connection...');
-    
-    // Try to check if bucket exists
-    try {
-      await s3Client.send(new HeadBucketCommand({ Bucket: BUCKET_NAME }));
-      console.log('✅ Bucket exists and is accessible');
-      
-      return c.json<ApiResponse>({
-        success: true,
-        message: 'S3 connection successful',
-        data: {
-          bucket: BUCKET_NAME,
-          endpoint: 'https://t3.storage.dev',
-          status: 'connected',
-        },
-      });
-    } catch (headError: any) {
-      console.error('❌ Bucket check failed:', {
-        message: headError.message,
-        code: headError.Code || headError.$metadata?.httpStatusCode,
-        name: headError.name,
-      });
-      
-      return c.json<ApiResponse>({
-        success: false,
-        message: 'S3 connection failed',
-        data: {
-          error: headError.message,
-          code: headError.Code || headError.$metadata?.httpStatusCode,
-          bucket: BUCKET_NAME,
-          endpoint: 'https://t3.storage.dev',
-          hint: headError.$metadata?.httpStatusCode === 403 
-            ? 'Check your AWS credentials and bucket permissions'
-            : headError.$metadata?.httpStatusCode === 404
-            ? 'Bucket does not exist - create it first'
-            : 'Unknown error',
-        },
-      }, 500);
-    }
-  } catch (error) {
-    console.error('S3 test error:', error);
-    return c.json<ApiResponse>({
-      success: false,
-      message: 'Failed to test S3 connection',
-      data: { error: (error as Error).message },
-    }, 500);
-  }
-});
 
 // Example API endpoint using shared types
 app.get('/api/users/:id', (c) => {
@@ -263,42 +191,6 @@ app.post('/api/audio/transcribe', async (c) => {
      fs.writeFileSync(filePath, buffer);
  
      console.log(`✅ Audio file saved: ${filePath}`);
-
-    // // Upload to Tigris S3
-    // console.log(`☁️ Uploading to Tigris...`);
-    // console.log(`   Bucket: ${BUCKET_NAME}`);
-    // console.log(`   Key: ${s3Key}`);
-    // console.log(`   Size: ${buffer.length} bytes`);
-    
-    // try {
-    //   await s3Client.send(
-    //     new PutObjectCommand({
-    //       Bucket: BUCKET_NAME,
-    //       Key: s3Key,
-    //       Body: buffer,
-    //       ContentType: 'audio/m4a',
-    //     })
-    //   );
-    //   console.log(`✅ Successfully uploaded to S3`);
-    // } catch (s3Error: any) {
-    //   console.error('❌ S3 Upload Error:', {
-    //     message: s3Error.message,
-    //     code: s3Error.Code || s3Error.$metadata?.httpStatusCode,
-    //     requestId: s3Error.$metadata?.requestId,
-    //   });
-    //   throw new Error(`Failed to upload to storage: ${s3Error.message}`);
-    // }
-
-    // // Generate public URL for the file
-    // // const publicUrl = `https://t3.storage.dev/${BUCKET_NAME}/${s3Key}`;
-    // const publicUrl = await getSignedUrl(s3Client, new GetObjectCommand({
-    //   Bucket: BUCKET_NAME,
-    //   Key: s3Key,
-    // }), {
-    //   expiresIn: 3600, // 1 hour
-    // });
-
-    // console.log(`✅ File uploaded: ${publicUrl}`);
 
     // Convert M4A to MP3 for better compatibility with Whisper API
     const mp3Path = filePath.replace(/\.[^.]+$/, '.mp3');
