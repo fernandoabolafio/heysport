@@ -1,3 +1,4 @@
+// Test from Cursor API
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import type { User, ApiResponse } from '@repo/types';
