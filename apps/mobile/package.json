@@ -11,16 +11,25 @@
   },
   "dependencies": {
     "@effect-atom/atom-react": "^0.3.2",
+    "@react-native-community/slider": "^5.0.1",
+    "@react-three/fiber": "^9.4.0",
     "effect": "^3.18.4",
     "expo": "~54.0.13",
+    "expo-audio": "~1.0.13",
+    "expo-av": "^16.0.7",
+    "expo-file-system": "^19.0.17",
+    "expo-gl": "^16.0.7",
     "expo-status-bar": "~3.0.8",
+    "expo-three": "^8.0.0",
     "react": "19.1.0",
     "react-dom": "19.1.0",
     "react-native": "0.81.4",
-    "react-native-web": "^0.21.1"
+    "react-native-web": "^0.21.1",
+    "three": "^0.166.0"
   },
   "devDependencies": {
     "@types/react": "~19.1.0",
+    "@types/three": "^0.180.0",
     "typescript": "~5.9.2"
   },
   "private": true
