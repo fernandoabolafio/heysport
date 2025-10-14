@@ -5,7 +5,7 @@ import fs from 'fs';
 import { readFile } from 'fs/promises';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { experimental_transcribe as transcribe } from 'ai';
+import { experimental_transcribe as transcribe, generateText, experimental_generateSpeech as generateSpeech } from 'ai';
 import { openai } from '@ai-sdk/openai';
 import ffmpeg from 'fluent-ffmpeg';
 import ffmpegInstaller from '@ffmpeg-installer/ffmpeg';
@@ -208,14 +208,41 @@ app.post('/api/audio/transcribe', async (c) => {
 
     console.log('✅ Transcription complete:', transcript);
 
+    // Generate AI response
+    console.log('🤖 Generating AI response...');
+    const { text: aiResponse } = await generateText({
+      model: openai('gpt-4.1-2025-04-14'),
+      system: 'You are a helpful assistant called "Sport"',
+      prompt: transcript,
+    });
+
+    console.log('✅ AI response generated:', aiResponse);
+
+    // Generate speech from AI response
+    console.log('🔊 Generating speech...');
+    const { audio } = await generateSpeech({
+      model: openai.speech('tts-1'),
+      text: aiResponse,
+      voice: 'nova',
+    });
+
+    console.log('✅ Speech generated');
+
+    // store the speech in a file
+    fs.writeFileSync(path.join(uploadsDir, `${baseName}-${timestamp}.mp3`), audio.base64);
+    console.log(`✅ Speech file saved: ${path.join(uploadsDir, `${baseName}-${timestamp}.mp3`)}`);
+
     return c.json<ApiResponse>({
       success: true,
-      message: 'Audio transcribed successfully',
+      message: 'Audio transcribed and response generated successfully',
       data: {
         transcript,
+        aiResponse,
         language,
         durationInSeconds,
         audioUrl: mp3Path,
+        audioBase64: audio.base64,
+        audioMimeType: 'audio/mpeg', // OpenAI TTS-1 returns MP3
       },
     }, 200);
   } catch (error) {

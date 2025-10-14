@@ -3,19 +3,25 @@ import { StyleSheet, View, Alert, Platform } from 'react-native';
 import { useState, useEffect } from 'react';
 import { BarVisualizer, AgentState } from './components/BarVisualizer';
 import { HoldToTalkButton } from './components/HoldToTalkButton';
-import { useAudioRecorder, useAudioRecorderState, RecordingPresets, AudioModule, setAudioModeAsync } from 'expo-audio';
+import { useAudioRecorder, useAudioRecorderState, RecordingPresets, AudioModule, setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 
 // API Configuration - Update this for production
+// For physical devices, use your computer's local IP address
+// For simulators/emulators, use localhost or emulator-specific address
+const LOCAL_IP = '10.0.0.104'; // Your computer's IP on local network
+
 const API_URL = Platform.select({
-  ios: 'http://localhost:3001',
+  ios: __DEV__ ? `http://${LOCAL_IP}:3001` : 'http://localhost:3001',
   android: 'http://10.0.2.2:3001', // Android emulator localhost
-  default: 'http://localhost:3001',
+  default: `http://${LOCAL_IP}:3001`,
 });
 
 export default function App() {
   const [agentState, setAgentState] = useState<AgentState | undefined>(undefined);
   const audioRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const recorderState = useAudioRecorderState(audioRecorder);
+  const audioPlayer = useAudioPlayer();
+  const playerStatus = useAudioPlayerStatus(audioPlayer);
 
   // Request permissions and configure audio mode on mount
   useEffect(() => {
@@ -31,6 +37,15 @@ export default function App() {
       });
     })();
   }, []);
+
+  // Monitor audio player status and update agent state
+  useEffect(() => {
+    // When player finishes playing, return to idle
+    if (playerStatus.playing === false && agentState === 'speaking') {
+      console.log('✅ Audio playback finished');
+      setAgentState(undefined);
+    }
+  }, [playerStatus.playing, agentState]);
 
   // Start recording
   const startRecording = async () => {
@@ -81,21 +96,37 @@ export default function App() {
 
       if (result.success) {
         console.log('✅ Transcription successful:', result.data.transcript);
+        console.log('✅ AI Response:', result.data.aiResponse);
         
-        // Show the transcript to the user
+        // Show the transcript and AI response to the user
         Alert.alert(
-          'Transcription',
+          'You said',
           result.data.transcript,
           [{ text: 'OK' }]
         );
         
-        // Set to speaking state to simulate response
-        setAgentState('speaking');
-        
-        // Return to idle after 2 seconds
-        setTimeout(() => {
+        // Play the AI response audio
+        if (result.data.audioBase64) {
+          console.log('🔊 Playing AI response audio...');
+          
+          try {
+            // Convert base64 to data URI
+            const audioUri = `data:${result.data.audioMimeType};base64,${result.data.audioBase64}`;
+            
+            // Replace the audio source and play
+            audioPlayer.replace(audioUri);
+            audioPlayer.play();
+            
+            // Set to speaking state (useEffect will handle returning to idle)
+            setAgentState('speaking');
+          } catch (playError) {
+            console.error('Failed to play audio:', playError);
+            setAgentState(undefined);
+          }
+        } else {
+          // No audio, just return to idle
           setAgentState(undefined);
-        }, 2000);
+        }
       } else {
         throw new Error(result.message || 'Transcription failed');
       }
