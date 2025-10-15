@@ -5,15 +5,23 @@ import fs from 'fs';
 import { readFile } from 'fs/promises';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { experimental_transcribe as transcribe, generateText, experimental_generateSpeech as generateSpeech } from 'ai';
+import { experimental_transcribe as transcribe, generateText, experimental_generateSpeech as generateSpeech, tool, stepCountIs } from 'ai';
 import { openai } from '@ai-sdk/openai';
 import ffmpeg from 'fluent-ffmpeg';
 import ffmpegInstaller from '@ffmpeg-installer/ffmpeg';
+import { z } from 'zod';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = new Hono();
+
+// Cursor API types
+interface CursorAgentResponse {
+  id: string;
+  status: string;
+  [key: string]: unknown;
+}
 
 // Set ffmpeg path
 ffmpeg.setFfmpegPath(ffmpegInstaller.path);
@@ -212,8 +220,57 @@ app.post('/api/audio/transcribe', async (c) => {
     console.log('🤖 Generating AI response...');
     const { text: aiResponse } = await generateText({
       model: openai('gpt-4.1-2025-04-14'),
-      system: 'You are a helpful assistant called "Sport"',
+      system: 'You are a helpful assistant called "Sport". You can launch Cursor Background Agents to perform coding tasks in the heysport repository when users ask you to modify code, add features, or fix bugs.',
       prompt: transcript,
+      stopWhen: stepCountIs(5),
+      tools: {
+        launchCursorAgent: tool({
+          description: 'Launch a Cursor Background Agent to perform coding tasks in the heysport repository',
+          inputSchema: z.object({
+            prompt: z.string().describe('The coding task to assign to the background agent'),
+          }),
+          execute: async ({ prompt }) => {
+            const apiKey = process.env.CURSOR_API_KEY;
+            if (!apiKey) {
+              throw new Error('CURSOR_API_KEY not configured');
+            }
+            
+            console.log('🚀 Launching Cursor Background Agent...');
+            console.log('📝 Task:', prompt);
+            
+            const response = await fetch('https://api.cursor.com/v0/agents', {
+              method: 'POST',
+              headers: {
+                'Authorization': `Bearer ${apiKey}`,
+                'Content-Type': 'application/json',
+              },
+              body: JSON.stringify({
+                prompt: { text: prompt },
+                source: {
+                  repository: 'https://github.com/fernandoabolafio/heysport',
+                  ref: 'main',
+                },
+              }),
+            });
+            
+            if (!response.ok) {
+              const errorText = await response.text();
+              console.error('❌ Cursor API error:', errorText);
+              throw new Error(`Cursor API error: ${response.status} - ${errorText}`);
+            }
+            
+            const result = await response.json() as CursorAgentResponse;
+            
+            console.log('✅ Background agent launched:', result.id);
+            
+            return {
+              agentId: result.id,
+              status: result.status,
+              message: `Background agent launched successfully with ID: ${result.id}`,
+            };
+          },
+        }),
+      },
     });
 
     console.log('✅ AI response generated:', aiResponse);
