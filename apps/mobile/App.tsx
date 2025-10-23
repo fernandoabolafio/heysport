@@ -3,6 +3,7 @@ import { StyleSheet, View, Alert, Platform } from 'react-native';
 import { useState, useEffect, useRef } from 'react';
 import { BarVisualizer, AgentState } from './components/BarVisualizer';
 import { HoldToTalkButton } from './components/HoldToTalkButton';
+import { ChatHistoryButton } from './components/ChatHistoryButton';
 import { useAudioRecorder, useAudioRecorderState, RecordingPresets, AudioModule, setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 
 // API Configuration - Update this for production
@@ -187,8 +188,16 @@ export default function App() {
     }
   };
 
+  // Handle chat history button press
+  const handleChatHistoryPress = () => {
+    console.log('Chat history pressed');
+    Alert.alert('Chat History', 'Chat history feature coming soon!');
+  };
+
   return (
     <View style={styles.container}>
+      <ChatHistoryButton onPress={handleChatHistoryPress} />
+      
       <BarVisualizer
         state={agentState}
         barCount={15}
